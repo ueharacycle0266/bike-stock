@@ -1304,11 +1304,8 @@ export default function App() {
 
           {/* 自転車編集モーダル */}
           <Modal open={!!editBikeModal} onClose={()=>setEditBikeModal(null)} title="自転車を編集">
-            <FG label="メーカー">
-              <CSelect value={editBikeModal?.maker||""} onChange={v=>setEditBikeModal(p=>({...p,maker:v}))}>
-                <option value="">選択してください</option>
-                {makerMaster.map(m=><option key={m.id}>{m.name}</option>)}
-              </CSelect>
+            <FG label="メーカー・車種">
+              <CInput value={editBikeModal?.maker||""} onChange={v=>setEditBikeModal(p=>({...p,maker:v}))} placeholder="ブリヂストン、パナソニックなど"/>
             </FG>
             <FG label="カラー"><CInput value={editBikeModal?.color||""} onChange={v=>setEditBikeModal(p=>({...p,color:v}))} placeholder="ブラック・シルバーなど"/></FG>
             <FG label="次回メンテナンス日"><CInput type="date" value={editBikeModal?.nextMaintenanceDate||""} onChange={v=>setEditBikeModal(p=>({...p,nextMaintenanceDate:v}))}/></FG>
@@ -1320,11 +1317,8 @@ export default function App() {
 
           {/* 自転車追加モーダル */}
           <Modal open={addBikeModal} onClose={()=>setAddBikeModal(false)} title="自転車を追加">
-            <FG label="メーカー">
-              <CSelect value={newBikeF.maker} onChange={v=>setNewBikeF(p=>({...p,maker:v}))}>
-                <option value="">選択してください</option>
-                {makerMaster.map(m=><option key={m.id}>{m.name}</option>)}
-              </CSelect>
+            <FG label="メーカー・車種">
+              <CInput value={newBikeF.maker} onChange={v=>setNewBikeF(p=>({...p,maker:v}))} placeholder="ブリヂストン、パナソニックなど"/>
             </FG>
             <FG label="カラー"><CInput value={newBikeF.color} onChange={v=>setNewBikeF(p=>({...p,color:v}))} placeholder="ブラック・シルバーなど"/></FG>
             <FG label="次回メンテナンス日"><CInput type="date" value={newBikeF.nextMaintenanceDate} onChange={v=>setNewBikeF(p=>({...p,nextMaintenanceDate:v}))}/></FG>
