@@ -78,25 +78,27 @@ const normalizeEstimate = (e) => {
   const meta = all.find(it=>it._wd);
   return { ...e, items: all.filter(it=>!it._wd), work_date: e.work_date||meta?._wd||null };
 };
+const toStatusArr=(s)=>Array.isArray(s)?s:(s?[s]:[]);
 const parseSlotNote = (raw) => {
-  const def={note:"",checkin:"",pickup:"",status:"",partsOrder:false,furigana:"",bikes:null};
+  const def={note:"",checkin:"",pickup:"",status:[],partsOrder:false,furigana:"",bikes:null};
   if (!raw) return def;
   try {
     const p=JSON.parse(raw);
     if(p&&typeof p==="object"&&"_v" in p){
-      if(Array.isArray(p.bikes)) return {...def,...p,bikes:p.bikes.map(b=>({name:b.name||"",items:Array.isArray(b.items)?b.items:[]}))};
+      if(Array.isArray(p.bikes)) return {...def,...p,status:toStatusArr(p.status),bikes:p.bikes.map(b=>({name:b.name||"",items:Array.isArray(b.items)?b.items:[]}))};
       // 旧形式 (items/extraBikes) → bikes配列に変換 (normalizeSlotで完了)
-      return {...def,...p,_legacy:{items:Array.isArray(p.items)?p.items:[],extraBikes:Array.isArray(p.extraBikes)?p.extraBikes:[]}};
+      return {...def,...p,status:toStatusArr(p.status),_legacy:{items:Array.isArray(p.items)?p.items:[],extraBikes:Array.isArray(p.extraBikes)?p.extraBikes:[]}};
     }
   } catch {}
   return {...def,note:raw};
 };
 const packSlotNote = (d) => {
-  const {note,checkin,pickup,status,partsOrder,bikes}=d;
+  const {note,checkin,pickup,partsOrder,bikes}=d;
+  const status=toStatusArr(d.status);
   const hasBikes=bikes&&bikes.some(b=>b.name||(b.items||[]).length);
-  if(!checkin&&!pickup&&!status&&!partsOrder&&!hasBikes) return note||"";
+  if(!checkin&&!pickup&&!status.length&&!partsOrder&&!hasBikes) return note||"";
   const {furigana}=d;
-  return JSON.stringify({_v:1,note:note||"",checkin:checkin||"",pickup:pickup||"",status:status||"",partsOrder:!!partsOrder,furigana:furigana||"",bikes:(bikes||[]).map(b=>({name:b.name||"",items:b.items||[]}))});
+  return JSON.stringify({_v:1,note:note||"",checkin:checkin||"",pickup:pickup||"",status,partsOrder:!!partsOrder,furigana:furigana||"",bikes:(bikes||[]).map(b=>({name:b.name||"",items:b.items||[]}))});
 };
 const normalizeSlot = (s) => {
   const meta=parseSlotNote(s.note);
@@ -118,7 +120,7 @@ const slotTotal=(bikes)=>bikesTotal(bikes);
 const slotBorderStyle = (slot) => {
   const occupied=!!(slot.name||(slot.bikes||[]).some(b=>b.name));
   if(!occupied) return {border:"1.5px solid rgba(42,32,24,.05)"};
-  if(slot.status==="出庫待ち") return {border:"3px solid #3d7a56",boxShadow:"0 2px 14px rgba(61,122,86,.22)"};
+  if(toStatusArr(slot.status).includes("出庫待ち")) return {border:"3px solid #3d7a56",boxShadow:"0 2px 14px rgba(61,122,86,.22)"};
   if(slot.pickup){
     const now=new Date(); now.setHours(0,0,0,0);
     const pd=new Date(slot.pickup); pd.setHours(0,0,0,0);
@@ -700,12 +702,13 @@ export default function App() {
     const occupied_count = getBoard(boardSlots).filter(s=>s.name||s.bike).length;
     const SlotCard = ({slot}) => {
       const occupied=!!(slot.name||(slot.bikes||[]).some(b=>b.name));
-      const st=SLOT_STATUS.find(s=>s.k===slot.status);
+      const statusArr=toStatusArr(slot.status);
+      const sts=SLOT_STATUS.filter(s=>statusArr.includes(s.k));
       const total=slotTotal(slot.bikes);
       const bs=slotBorderStyle(slot);
       const isOverdue=occupied&&slot.pickup&&(()=>{const now=new Date();now.setHours(0,0,0,0);const pd=new Date(slot.pickup);pd.setHours(0,0,0,0);return pd<now;})();
       return (
-        <div onClick={()=>setEditSlotModal({...slot,checkin:toDateTimeLocal(slot.checkin)||(!occupied?toDateTimeLocal(new Date().toISOString()):""),pickup:toDateTimeLocal(slot.pickup)||"",status:slot.status||"",note:slot.note||"",bikes:slot.bikes&&slot.bikes.length?slot.bikes:[{name:"",items:[]}]})}
+        <div onClick={()=>setEditSlotModal({...slot,checkin:toDateTimeLocal(slot.checkin)||(!occupied?toDateTimeLocal(new Date().toISOString()):""),pickup:toDateTimeLocal(slot.pickup)||"",status:statusArr,note:slot.note||"",bikes:slot.bikes&&slot.bikes.length?slot.bikes:[{name:"",items:[]}]})}
           className={isOverdue?"overdue-slot":undefined}
           style={{display:"flex",alignItems:"center",gap:12,padding:"11px 14px",
           background:occupied?"#fff":"#faf8f4",borderRadius:12,marginBottom:8,
@@ -721,7 +724,7 @@ export default function App() {
               <>
                 <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:3,flexWrap:"wrap"}}>
                   <span style={{fontSize:14,fontWeight:700,color:"#2a2018"}}>{slot.name||"—"}</span>
-                  {st&&<span style={{fontSize:10,fontWeight:700,padding:"2px 7px",borderRadius:20,background:st.bg,color:st.c}}>{st.k}</span>}
+                  {sts.map(s=><span key={s.k} style={{fontSize:10,fontWeight:700,padding:"2px 7px",borderRadius:20,background:s.bg,color:s.c}}>{s.k}</span>)}
                   {slot.partsOrder&&<span style={{fontSize:10,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"#fef3e2",color:"#b06000"}}>⚙️📦</span>}
                   {isOverdue&&<span style={{fontSize:10,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"#fde8e8",color:"#e53935"}}>⚠️ 期限超過</span>}
                 </div>
@@ -802,15 +805,18 @@ export default function App() {
         {/* スロット編集モーダル */}
         <Modal open={!!editSlotModal} onClose={()=>setEditSlotModal(null)} title={`スロット ${editSlotModal?.slot_no}`}>
           <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:14}}>
-            {SLOT_STATUS.map(s=>(
-              <button key={s.k} onClick={()=>setEditSlotModal(p=>({...p,status:p.status===s.k?"":s.k}))}
+            {SLOT_STATUS.map(s=>{
+              const on=toStatusArr(editSlotModal?.status).includes(s.k);
+              return (
+              <button key={s.k} onClick={()=>setEditSlotModal(p=>{const cur=toStatusArr(p.status); return {...p,status:cur.includes(s.k)?cur.filter(x=>x!==s.k):[...cur,s.k]};})}
                 style={{padding:"6px 11px",borderRadius:20,fontSize:12,fontWeight:700,border:"1.5px solid",cursor:"pointer",fontFamily:"'Noto Sans JP',sans-serif",
-                background:editSlotModal?.status===s.k?s.bg:"#f5f0e8",
-                color:editSlotModal?.status===s.k?s.c:"#9a9088",
-                borderColor:editSlotModal?.status===s.k?s.c:"transparent"}}>
+                background:on?s.bg:"#f5f0e8",
+                color:on?s.c:"#9a9088",
+                borderColor:on?s.c:"transparent"}}>
                 {s.k}
               </button>
-            ))}
+              );
+            })}
             <button onClick={()=>setEditSlotModal(p=>({...p,partsOrder:!p.partsOrder}))}
               style={{padding:"6px 11px",borderRadius:20,fontSize:12,fontWeight:700,border:"1.5px solid",cursor:"pointer",fontFamily:"'Noto Sans JP',sans-serif",
               background:editSlotModal?.partsOrder?"#fef3e2":"#f5f0e8",
