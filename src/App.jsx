@@ -156,6 +156,15 @@ const SLOT_STATUS = [
   {k:"🛠",      bg:"#f0ecfa",c:"#6650a0"},
   {k:"出庫待ち", bg:"#e6f2ec",c:"#3d7a56"},
 ];
+const USED_SLOT_PREFIX = "USED_";
+const USED_STATUS = [
+  {k:"仕入れ", bg:"#f5f0e8",c:"#7a6f63"},
+  {k:"整備中", bg:"#fdf2d8",c:"#a06c10"},
+  {k:"部品待ち", bg:"#fef3e2",c:"#b06000"},
+  {k:"完成", bg:"#e6f2ec",c:"#3d7a56"},
+  {k:"販売中", bg:"#e4eef8",c:"#2e5f90"},
+  {k:"販売済み", bg:"#f0ecfa",c:"#6650a0"},
+];
 
 // ── SVG アイコン ──
 const Ico = {
@@ -178,6 +187,7 @@ const Ico = {
   ChevDown:()=>(<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><polyline points="6 9 12 15 18 9"/></svg>),
   Chart:()=>(<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>),
   Grid:()=>(<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>),
+  Wrench:()=>(<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14.7 6.3a4.4 4.4 0 005 5L11 20a2.1 2.1 0 01-3-3l8.7-8.7a4.4 4.4 0 01-5-5 4.4 4.4 0 003 3z"/><path d="M7 17l-3 3"/></svg>),
   Rental:()=>(<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="5.5" cy="17" r="3.5"/><polyline points="5.5,14.8 5.5,17 7.5,17"/><circle cx="18.5" cy="17" r="3.5"/><path d="M9 17L12 9L18.5 17"/><path d="M12 9L5.5 17"/><line x1="10" y1="7" x2="14" y2="7"/><line x1="12" y1="9" x2="12" y2="7"/></svg>),
 };
 
@@ -293,6 +303,7 @@ const BottomNav=({mode, switchMode})=>(
       {id:"stock",icon:<Ico.Box/>,label:"在庫管理"},
       {id:"customers",icon:<Ico.Users/>,label:"顧客管理"},
       {id:"board",icon:<Ico.Grid/>,label:"ボード"},
+      {id:"usedBoard",icon:<Ico.Wrench/>,label:"中古車"},
       {id:"rental",icon:<Ico.Rental/>,label:"レンタル"},
     ].map(t=>(
       <button key={t.id} onClick={()=>switchMode(t.id)} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:3,padding:"10px 2px 9px",cursor:"pointer",border:"none",background:"none",color:mode===t.id?"#c0724a":"#9a9088",fontSize:10,fontFamily:"'Noto Sans JP',sans-serif",fontWeight:700,letterSpacing:"0.04em",transition:"color .15s"}}>
@@ -410,6 +421,7 @@ export default function App() {
   const [boardSort, setBoardSort] = useState("slot"); // "slot" | "pickup"
   const [showPartsOrders, setShowPartsOrders] = useState(false);
   const [partsOrderFilter, setPartsOrderFilter] = useState("pending");
+  const [editUsedSlotModal, setEditUsedSlotModal] = useState(null);
 
   // レンタル state
   const [rentals, setRentals] = useState([]);
@@ -492,8 +504,13 @@ export default function App() {
   const activeSlots=(slots)=>slots.filter(s=>/^\d{3}$/.test(s.slot_no));
   const historySlots=(slots)=>slots.filter(s=>s.slot_no.startsWith("H_")).sort((a,b)=>new Date(b.updated_at||0)-new Date(a.updated_at||0));
   const getBoard=(slots)=>Array.from({length:20},(_,i)=>{ const no=String(i+1).padStart(3,"0"); return activeSlots(slots).find(s=>s.slot_no===no)||normalizeSlot({slot_no:no,name:"",phone:"",bike:"",note:"",updated_at:""}); });
+  const usedSlots=(slots)=>slots.filter(s=>new RegExp(`^${USED_SLOT_PREFIX}\\d{3}$`).test(s.slot_no));
+  const usedDisplayNo=(slot_no)=>String(slot_no||"").replace(USED_SLOT_PREFIX,"");
+  const getUsedBoard=(slots)=>Array.from({length:30},(_,i)=>{ const no=String(i+1).padStart(3,"0"); const slot_no=`${USED_SLOT_PREFIX}${no}`; return usedSlots(slots).find(s=>s.slot_no===slot_no)||normalizeSlot({slot_no,name:"",phone:"",bike:"",note:"",updated_at:""}); });
   const persistBoardSlot=async(slot)=>{ const{slot_no,name,phone,furigana,checkin,pickup,status,note,partsOrder,partsMemo,partsOrdered,bikes}=slot; const rawNote=packSlotNote({note,checkin,pickup,status,partsOrder:!!partsOrder,partsMemo,partsOrdered,furigana:furigana||"",bikes:bikes||[]}); const firstBike=(bikes||[])[0]?.name||""; const updated_at=new Date().toISOString(); await api("board_slots","POST",{slot_no,name:name||"",phone:formatPhoneNumber(phone),bike:firstBike,note:rawNote,updated_at},true); const normalized=normalizeSlot({slot_no,name:name||"",phone:formatPhoneNumber(phone),bike:firstBike,note:rawNote,updated_at}); setBoardSlots(p=>{ const ex=p.find(s=>s.slot_no===slot_no); return ex?p.map(s=>s.slot_no===slot_no?normalized:s):[...p,normalized]; }); return normalized; };
   const doSaveSlot=async()=>{ if(!editSlotModal) return; setSaving(true); try { await persistBoardSlot(editSlotModal); setEditSlotModal(null); } catch(e){console.error(e);alert("保存に失敗しました");} finally{setSaving(false);} };
+  const doSaveUsedSlot=async()=>{ if(!editUsedSlotModal) return; setSaving(true); try { await persistBoardSlot({...editUsedSlotModal,phone:"",furigana:"",partsOrder:false,partsOrdered:false}); setEditUsedSlotModal(null); } catch(e){console.error(e);alert("中古車ボードの保存に失敗しました");} finally{setSaving(false);} };
+  const doClearUsedSlot=async(slot_no)=>{ if(!window.confirm("この中古車スロットを空にしますか？")) return; setSaving(true); try { await api(`board_slots?slot_no=eq.${slot_no}`,"DELETE"); setBoardSlots(p=>p.filter(s=>s.slot_no!==slot_no)); setEditUsedSlotModal(null); } catch(e){console.error(e);alert("削除に失敗しました");} finally{setSaving(false);} };
   const togglePartsOrdered=async(slot)=>{ setSaving(true); try { await persistBoardSlot({...slot,partsOrdered:!slot.partsOrdered}); } catch(e){console.error(e);alert("注文状態の更新に失敗しました");} finally{setSaving(false);} };
   const openExitModal=(slot)=>{ setExitSlotModal({slot,regCustomer:true,custF:{name:slot.name||"",furigana:slot.furigana||"",phone:slot.phone||""}}); setEditSlotModal(null); };
   const doConfirmExit=async()=>{ if(!exitSlotModal) return; const{slot,regCustomer,custF}=exitSlotModal; setSaving(true); try {
@@ -553,6 +570,7 @@ export default function App() {
       loadEstimates();
     }
     if (m==="board") { loadBoard(); loadMasters(); loadEstimates(); loadCustomers({silent:true}); }
+    if (m==="usedBoard") { loadBoard(); loadMasters(); }
     if (m==="rental") { loadRentals(); }
   };
 
@@ -696,6 +714,132 @@ export default function App() {
     return list;
   },[customers,custSearch,custRankFilter,mainteExpired,mainteThisMonth]);
 
+
+
+
+  // ════════════════════════════════════════
+  // 中古車ボード
+  // ════════════════════════════════════════
+  if (mode==="usedBoard") {
+    const board=getUsedBoard(boardSlots);
+    const occupied_count=board.filter(s=>s.name||s.bike||(s.bikes||[]).some(b=>b.name)||s.note||s.partsMemo).length;
+    const UsedSlotCard=({slot})=>{
+      const occupied=!!(slot.name||slot.bike||(slot.bikes||[]).some(b=>b.name)||slot.note||slot.partsMemo);
+      const statusArr=toStatusArr(slot.status);
+      const sts=USED_STATUS.filter(s=>statusArr.includes(s.k));
+      const total=slotTotal(slot.bikes);
+      const mainBike=(slot.bikes||[]).find(b=>b.name)?.name||slot.bike||"";
+      return (
+        <div onClick={()=>setEditUsedSlotModal({...slot,checkin:toDateTimeLocal(slot.checkin)||(!occupied?toDateTimeLocal(new Date().toISOString()):""),pickup:toDateTimeLocal(slot.pickup)||"",status:statusArr,note:slot.note||"",partsMemo:slot.partsMemo||"",bikes:slot.bikes&&slot.bikes.length?slot.bikes:[{name:"",items:[]}]})}
+          style={{display:"flex",alignItems:"center",gap:12,padding:"11px 14px",background:occupied?"#fff":"#faf8f4",borderRadius:12,marginBottom:8,cursor:"pointer",boxShadow:occupied?"0 1px 8px rgba(42,32,24,.05)":"none",border:occupied?"1.5px solid rgba(42,32,24,.1)":"1.5px solid rgba(42,32,24,.05)"}}>
+          <div style={{width:46,height:46,borderRadius:10,flexShrink:0,background:occupied?"#3a3028":"#f0ece4",color:occupied?"#faf8f4":"#c8bfb0",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"'DM Mono',monospace",fontSize:13,fontWeight:700}}>
+            {usedDisplayNo(slot.slot_no)}
+          </div>
+          <div style={{flex:1,minWidth:0}}>
+            {occupied?(
+              <>
+                <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:3,flexWrap:"wrap"}}>
+                  <span style={{fontSize:14,fontWeight:700,color:"#2a2018"}}>{slot.name||mainBike||"—"}</span>
+                  {sts.map(s=><span key={s.k} style={{fontSize:10,fontWeight:700,padding:"2px 7px",borderRadius:20,background:s.bg,color:s.c}}>{s.k}</span>)}
+                </div>
+                <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:2}}>
+                  {mainBike&&<span style={{fontSize:11,color:"#7a7060"}}>🚲 {mainBike}</span>}
+                  {slot.checkin&&<span style={{fontSize:10,color:"#9a9088"}}>開始 {fmt(slot.checkin,"short")}</span>}
+                  {total>0&&<span style={{fontSize:10,fontFamily:"'DM Mono',monospace",color:"#c0724a",fontWeight:600}}>¥{total.toLocaleString()}</span>}
+                </div>
+                {slot.partsMemo&&<div style={{fontSize:10,color:"#7a7060",marginTop:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>部品: {slot.partsMemo}</div>}
+                {slot.note&&<div style={{fontSize:10,color:"#b0a898",marginTop:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{slot.note}</div>}
+              </>
+            ):(
+              <div style={{fontSize:13,color:"#c8bfb0"}}>空き</div>
+            )}
+          </div>
+          <span style={{color:occupied?"#c8bfb0":"#e0d9ce",fontSize:20,flexShrink:0}}>›</span>
+        </div>
+      );
+    };
+    return (
+      <PageWrap mode={mode} switchMode={switchMode}>
+        <div style={{padding:"18px 18px 10px",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+          <div>
+            <div style={{fontFamily:"'Shippori Mincho',serif",fontSize:22,fontWeight:700,color:"#2a2018"}}>中古車ボード</div>
+            <div style={{fontSize:12,color:"#9a9088",marginTop:3}}>{occupied_count}台作業中 / 30スロット</div>
+          </div>
+          <button onClick={loadBoard} style={{background:"#f0ece4",border:"none",cursor:"pointer",borderRadius:9,padding:8,display:"flex",color:"#7a6f63"}}><Ico.Refresh/></button>
+        </div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",padding:"0 18px 12px",alignItems:"center"}}>
+          {USED_STATUS.map(s=>(
+            <span key={s.k} style={{display:"flex",alignItems:"center",gap:4,fontSize:10,color:"#7a7060"}}>
+              <span style={{width:10,height:10,borderRadius:3,background:s.c,display:"inline-block",flexShrink:0}}/>
+              {s.k}
+            </span>
+          ))}
+        </div>
+        {!boardLoaded&&<div style={{textAlign:"center",padding:30,color:"#9a9088",fontSize:13}}>読み込み中...</div>}
+        <div style={{padding:"0 18px"}}>
+          {board.map(slot=><UsedSlotCard key={slot.slot_no} slot={slot}/>)}
+        </div>
+
+        <Modal open={!!editUsedSlotModal} onClose={()=>setEditUsedSlotModal(null)} title={`中古車 ${usedDisplayNo(editUsedSlotModal?.slot_no)}`}>
+          <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:14}}>
+            {USED_STATUS.map(s=>{
+              const on=toStatusArr(editUsedSlotModal?.status).includes(s.k);
+              return (
+                <button key={s.k} onClick={()=>setEditUsedSlotModal(p=>{const cur=toStatusArr(p.status); return {...p,status:cur.includes(s.k)?cur.filter(x=>x!==s.k):[s.k]};})}
+                  style={{padding:"6px 11px",borderRadius:20,fontSize:12,fontWeight:700,border:"1.5px solid",cursor:"pointer",fontFamily:"'Noto Sans JP',sans-serif",background:on?s.bg:"#f5f0e8",color:on?s.c:"#9a9088",borderColor:on?s.c:"transparent"}}>
+                  {s.k}
+                </button>
+              );
+            })}
+          </div>
+          <FG label="管理名"><CInput value={editUsedSlotModal?.name||""} onChange={v=>setEditUsedSlotModal(p=>({...p,name:v}))} placeholder="例：26インチ 青 ママチャリ"/></FG>
+          <FG label="車種"><CInput value={editUsedSlotModal?.bikes?.[0]?.name||""} onChange={v=>setEditUsedSlotModal(p=>({...p,bikes:[{...(p.bikes?.[0]||{items:[]}),name:v}]}))} placeholder="メーカー・車種・特徴など"/></FG>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:4}}>
+            <div style={{minWidth:0}}><FG label="整備開始日"><CInput type="date" value={(editUsedSlotModal?.checkin||"").slice(0,10)} onChange={v=>setEditUsedSlotModal(p=>({...p,checkin:v}))}/></FG></div>
+            <div style={{minWidth:0}}><FG label="完成/販売予定"><CInput type="date" value={(editUsedSlotModal?.pickup||"").slice(0,10)} onChange={v=>setEditUsedSlotModal(p=>({...p,pickup:v}))}/></FG></div>
+          </div>
+          <FG label="使った部品メモ"><CTextarea value={editUsedSlotModal?.partsMemo||""} onChange={v=>setEditUsedSlotModal(p=>({...p,partsMemo:v}))} placeholder="例：前後タイヤ、チューブ、ブレーキシュー、ワイヤー" rows={2}/></FG>
+
+          {(editUsedSlotModal?.bikes||[{name:"",items:[]}]).slice(0,1).map((bike,bi)=>{
+            const updBike=(fn)=>setEditUsedSlotModal(p=>({...p,bikes:[fn(p.bikes?.[0]||{name:"",items:[]})]}));
+            const bikeSubtotal=(bike.items||[]).reduce((s,it)=>s+((+it.price||0)*(+it.qty||0)),0);
+            return (
+              <div key={bi} style={{marginBottom:12,background:"#faf8f4",borderRadius:10,padding:"10px 12px",border:"1px solid rgba(42,32,24,.08)"}}>
+                <div style={{fontSize:11,fontWeight:700,color:"#9a9088",letterSpacing:".05em",marginBottom:8}}>整備内容・使用部品</div>
+                {(bike.items||[]).map((it,idx)=>(
+                  <div key={idx} style={{display:"grid",gridTemplateColumns:"1fr 36px 72px 24px 20px",gap:4,marginBottom:5,alignItems:"center"}}>
+                    <input value={it.name||""} onChange={e=>{ const v=e.target.value; const menu=repairMenus.find(m=>m.name===v); updBike(b=>({...b,items:(b.items||[]).map((x,i)=>i===idx?{...x,name:v,...(menu&&!x.price?{price:String(menu.price)}:{})}:x)})); }} placeholder="作業・部品名" style={{background:"#fff",border:"1px solid rgba(42,32,24,.1)",borderRadius:6,padding:"6px 8px",fontSize:12,color:it.name?"#2a2018":"#9a9088",fontFamily:"'Noto Sans JP',sans-serif",outline:"none",minWidth:0,width:"100%"}}/>
+                    <input type="number" value={it.qty??""} onFocus={()=>{if(String(it.qty)==="1") updBike(b=>({...b,items:(b.items||[]).map((x,i)=>i===idx?{...x,qty:""}:x)}));}} onChange={e=>updBike(b=>({...b,items:(b.items||[]).map((x,i)=>i===idx?{...x,qty:e.target.value}:x)}))} placeholder="数" style={{background:"#fff",border:"1px solid rgba(42,32,24,.1)",borderRadius:6,padding:"6px 4px",fontSize:12,color:"#2a2018",textAlign:"center",outline:"none",minWidth:0}}/>
+                    <input type="number" value={it.price||""} onChange={e=>updBike(b=>({...b,items:(b.items||[]).map((x,i)=>i===idx?{...x,price:e.target.value}:x)}))} placeholder="単価" style={{background:"#fff",border:"1px solid rgba(42,32,24,.1)",borderRadius:6,padding:"6px 6px",fontSize:12,color:"#2a2018",textAlign:"right",outline:"none",minWidth:0,fontFamily:"'DM Mono',monospace"}}/>
+                    <div style={{position:"relative"}}>
+                      <select value="" onChange={e=>{ const v=e.target.value; if(!v) return; const menu=repairMenus.find(m=>m.name===v); updBike(b=>({...b,items:(b.items||[]).map((x,i)=>i===idx?{...x,name:v,...(menu?{price:String(menu.price)}:{})}:x)})); e.target.value=""; }}
+                        style={{position:"absolute",inset:0,opacity:0,cursor:"pointer",width:"100%",height:"100%"}}>
+                        <option value=""/>
+                        {repairGroups.map(g=>(<optgroup key={g} label={g}>{repairMenus.filter(m=>(m.group1||"")===g).map(m=><option key={m.id} value={m.name}>{m.name}　¥{(m.price||0).toLocaleString()}</option>)}</optgroup>))}
+                        {repairMenus.filter(m=>!m.group1).length>0&&<optgroup label="その他">{repairMenus.filter(m=>!m.group1).map(m=><option key={m.id} value={m.name}>{m.name}　¥{(m.price||0).toLocaleString()}</option>)}</optgroup>}
+                      </select>
+                      <div style={{width:24,height:30,background:"#f0ece4",border:"1px solid rgba(42,32,24,.1)",borderRadius:6,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,color:"#7a7060",pointerEvents:"none"}}>▾</div>
+                    </div>
+                    <button onClick={()=>updBike(b=>({...b,items:(b.items||[]).filter((_,i)=>i!==idx)}))} style={{background:"none",border:"none",cursor:"pointer",color:"#c8bfb0",display:"flex",alignItems:"center",justifyContent:"center",padding:0}}><Ico.Trash/></button>
+                  </div>
+                ))}
+                {bikeSubtotal>0&&<div style={{textAlign:"right",fontFamily:"'DM Mono',monospace",fontSize:12,color:"#c0724a",fontWeight:600,marginBottom:4}}>小計 ¥{bikeSubtotal.toLocaleString()}</div>}
+                <button onClick={()=>updBike(b=>({...b,items:[...(b.items||[]),{name:"",qty:1,price:""}]}))} style={{width:"100%",background:"#f3f0ea",border:"1px dashed rgba(42,32,24,.12)",borderRadius:7,padding:"6px",fontSize:12,color:"#7a7060",cursor:"pointer",fontFamily:"'Noto Sans JP',sans-serif"}}>＋ 行を追加</button>
+              </div>
+            );
+          })}
+          {slotTotal(editUsedSlotModal?.bikes)>0&&<div style={{textAlign:"right",fontFamily:"'DM Mono',monospace",fontSize:13,color:"#c0724a",fontWeight:700,marginBottom:10}}>合計 ¥{slotTotal(editUsedSlotModal?.bikes).toLocaleString()}</div>}
+          <FG label="メモ"><CTextarea value={editUsedSlotModal?.note||""} onChange={v=>setEditUsedSlotModal(p=>({...p,note:v}))} placeholder="仕入れ状態・交換予定・販売メモなど" rows={3}/></FG>
+          <div style={{display:"flex",gap:8,marginTop:4}}>
+            {(editUsedSlotModal?.name||(editUsedSlotModal?.bikes||[]).some(b=>b.name)||editUsedSlotModal?.note||editUsedSlotModal?.partsMemo)&&(
+              <CBtn onClick={()=>doClearUsedSlot(editUsedSlotModal.slot_no)} variant="outline" style={{flex:1,color:"#a83030",borderColor:"rgba(168,48,48,.25)"}}>削除</CBtn>
+            )}
+            <CBtn onClick={doSaveUsedSlot} variant="primary" style={{flex:2}}>保存</CBtn>
+          </div>
+        </Modal>
+      </PageWrap>
+    );
+  }
 
 
 
